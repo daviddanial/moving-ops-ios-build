@@ -1,0 +1,67 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: moving-ops
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Toolchain
+        run: |
+          flutter --version
+          xcodebuild -version
+          pod --version
+
+      - name: Resolve Flutter packages
+        run: flutter pub get
+
+      - name: CocoaPods
+        run: |
+          cd ios
+          pod install --repo-update
+
+      - name: Build unsigned iOS app
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define=API_BASE_URL=https://moving-api.13.140.56.88.sslip.io \
+            --dart-define=ENV=prod \
+            --dart-define=APP_NAME='Bet Movers & Packers' \
+            --dart-define=BRAND_PRIMARY='#26405A' \
+            --dart-define=BRAND_ACCENT='#EB5529' \
+            --dart-define=BRAND_POSITIVE='#236A5B' \
+            --dart-define=BRAND_NEGATIVE='#D03A2A' \
+            --dart-define=BRAND_PAPER='#F0E7DD'
+
+      - name: Package unsigned IPA
+        run: |
+          APP="build/ios/iphoneos/Runner.app"
+          test -d "$APP"
+          rm -rf Payload
+          mkdir Payload
+          cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload moving-ops-unsigned.ipa
+          ls -lh moving-ops-unsigned.ipa
+          shasum -a 256 moving-ops-unsigned.ipa | tee moving-ops-unsigned.ipa.sha256
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: moving-ops-unsigned-ipa
+          path: |
+            moving-ops/moving-ops-unsigned.ipa
+            moving-ops/moving-ops-unsigned.ipa.sha256
+          if-no-files-found: error
